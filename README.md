@@ -55,6 +55,9 @@ aiprobe scan --verbose          also check the extended surface
 aiprobe spoof                   create missing Class C directories
 aiprobe spoof --full            wider surface
 aiprobe verify                  scan, spoof, rescan, report the delta
+aiprobe baseline <file>         snapshot artifacts present right now
+aiprobe report <file>           diff current host against a baseline
+aiprobe rules                   emit YARA rules for probe patterns
 aiprobe list                    dump the artifact catalogue
 ```
 
@@ -123,16 +126,52 @@ This asymmetry is the paper's own finding: reproducing a convincing AI software
 environment is substantially more expensive than detecting shallow spoofing.
 `aiprobe` makes the cost visible.
 
+## Sandbox comparison
+
+Baselines are tab-separated so ordinary `diff` and `grep` work on them.
+
+```
+$ aiprobe baseline before.txt          # after installing your AI toolchain
+$ aiprobe report before.txt            # later, or inside a sandbox
+Baseline artifacts: 15
+Current artifacts:  13
+
+REGRESSED (2 present before, gone now):
+  [-] py-env-conda                 .conda
+  [-] nb-jupyter-dir               .jupyter
+
+Drift: -2 / +0
+```
+
+This is the A/B test the paper ran manually: snapshot a real host, snapshot the
+sandbox, and the difference is the detection surface you are missing.
+
+## Detection rules
+
+`aiprobe rules` emits 12 YARA rules matching the strings a probing binary must
+embed to look for each artifact — both ASCII and UTF-16LE, since MSVC compiles
+`PathFileExistsW` calls with wide literals. They match on probe *pattern*, not
+behaviour, so they work on packed samples.
+
+Verified against `yara` 4.x: all 12 rules compile, and all 12 match
+`aiprobe.exe` itself, which necessarily embeds every string.
+
+Expect false positives on generic paths (`.conda`, port numbers). Treat a match
+as a signal to look closer, not a verdict.
+
 ## Status
 
 Phase 1 complete: probe, score, spoof, verify. Verified on a real Windows host
 (8/12 after spoofing, from a 6/12 baseline).
 
+Phase 2 complete: baseline drift reporting and YARA generation. Both exercised
+end to end.
+
 Not yet done:
 
-- Sandbox comparison mode (`report --baseline`) for A/B testing environments
-- YARA rules for detecting environment-aware binaries by their probe pattern
 - The 214-step cumulative-installation graph from the paper, reproduced
+- Cross-platform testing (code is portable but only Windows has been run)
+- Emitting rules for the extended surface, not just Class C
 
 ## License
 
