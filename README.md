@@ -5,9 +5,10 @@ sandbox is a workstation. `aiprobe` measures and closes that gap.**
 
 A 2026 study of 284 public projects found 450 environment artifacts, of which
 twelve appear on essentially every AI workstation and on none of seven common
-malware sandboxes. A loader can branch on any of them. `aiprobe` scores a host
-against those twelve, spoofs the missing ones, and inverts the same logic to
-tell you whether a given binary probes for them.
+malware sandboxes ([arXiv:2607.14434](https://arxiv.org/abs/2607.14434)). A
+loader can branch on any of them. `aiprobe` scores a host against those twelve,
+spoofs the missing ones, and inverts the same logic to tell you whether a given
+binary probes for them.
 
 No dependencies. One static binary. Nothing is executed while scanning.
 
@@ -27,9 +28,9 @@ Class C artifacts present at each step on a bare home directory, recorded with
 
 <img src="docs/evidence/spoof-curve.svg" alt="Spoof curve: 0/12 rising to 9/12 over three actions" width="760">
 
-Spoofing is not decoration — one `spoof` takes a bare box from 0 to 8 of 12, and
-the remainder come from seeding install-shaped trees and exporting the two
-environment variables.
+One `spoof` takes a bare box from 0 to 8 of 12 in a single action; the rest come
+from seeding install-shaped trees and exporting the two environment variables.
+Nothing here is hand-drawn — the renderer reads the TSV.
 
 ## False positives, with a control group
 
@@ -137,6 +138,6 @@ cargo build --release
 ## Reference
 
 > AIprint — environment artifacts of AI-assisted development machines.
-> arXiv:2607.14434.
+> [arXiv:2607.14434](https://arxiv.org/abs/2607.14434).
 
 MIT.
