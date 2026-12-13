@@ -3,15 +3,6 @@
 **Malware that checks whether it is in a sandbox now has to check whether the
 sandbox is a workstation. `aiprobe` measures and closes that gap.**
 
-A 2026 study of 284 public projects found 450 environment artifacts, of which
-twelve appear on essentially every AI workstation and on none of seven common
-malware sandboxes ([arXiv:2607.14434](https://arxiv.org/abs/2607.14434)). A
-loader can branch on any of them. `aiprobe` scores a host against those twelve,
-spoofs the missing ones, and inverts the same logic to tell you whether a given
-binary probes for them.
-
-No dependencies. One static binary. Nothing is executed while scanning.
-
 ```
 $ aiprobe scan
 AIprint score: 8/12  (67%)
@@ -43,6 +34,19 @@ Nothing here is hand-drawn — the renderer reads the TSV.
 `notepad.exe` and `calc.exe` score zero, so the detector is not simply matching
 common Windows strings. VS Code scoring 1 — a single `.cursor` path — is the
 honest result, not a tuned one.
+
+---
+
+## What it is
+
+A 2026 study of 284 public projects found 450 environment artifacts, of which
+twelve appear on essentially every AI workstation and on none of seven common
+malware sandboxes ([arXiv:2607.14434](https://arxiv.org/abs/2607.14434)). A
+loader can branch on any of them. `aiprobe` scores a host against those twelve,
+spoofs the missing ones, and inverts the same logic to tell you whether a given
+binary probes for them.
+
+No dependencies. One static binary. Nothing is executed while scanning.
 
 ## Comparing two sandboxes
 
