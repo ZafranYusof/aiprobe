@@ -19,6 +19,19 @@ use std::time::Duration;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// SIGPIPE is ignored by default in Rust, so a closed stdout turns into a
+/// panic on the next `println!`. Restoring the default disposition on Unix puts
+/// the process back in line with every other CLI tool.
+#[cfg(unix)]
+unsafe fn libc_signal_ignore_sigpipe() {
+    extern "C" {
+        fn signal(signum: i32, handler: usize) -> usize;
+    }
+    const SIGPIPE: i32 = 13;
+    const SIG_DFL: usize = 0;
+    signal(SIGPIPE, SIG_DFL);
+}
+
 fn usage() {
     println!("aiprobe {VERSION}");
     println!("Detect AI-environment artifacts that expose malware-analysis sandboxes.\n");
@@ -95,6 +108,13 @@ fn scan(verbose: bool) -> Vec<Hit> {
 }
 
 fn main() {
+    // `aiprobe rules | head` closes the pipe early; without this the process
+    // panics with "failed printing to stdout: Broken pipe".
+    #[cfg(unix)]
+    unsafe {
+        libc_signal_ignore_sigpipe();
+    }
+
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cmd = args.first().map(|s| s.as_str()).unwrap_or("scan");
     let flag = |f: &str| args.iter().any(|a| a == f);

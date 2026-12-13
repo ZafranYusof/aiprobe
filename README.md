@@ -194,6 +194,20 @@ single scan but demand different fixes.
 
 `--csv` exports for plotting.
 
+## Platform support
+
+Built and exercised on both Windows and Linux x86-64.
+
+On Linux the probes use `$HOME`, `XDG_CACHE_HOME`, `APPDATA`, `LOCALAPPDATA`,
+`VIRTUAL_ENV` and `CONDA_PREFIX`, and fall back to scanning `lib/python*/site-packages`
+for packages. The 12 Class C checks behave identically on both platforms; a Linux
+host scored 5/12 with a synthetic AI toolchain and 8/12 after `spoof`.
+
+One portability note worth recording: Rust ignores `SIGPIPE`, so piping output
+into `head` used to abort with `failed printing to stdout: Broken pipe`. `main`
+now restores the default `SIGPIPE` disposition on Unix, which is what every
+other CLI tool does.
+
 ## Status
 
 Phase 1: probe, score, spoof, verify. Verified on a real Windows host (8/12
@@ -207,7 +221,7 @@ measurement loop locally.
 
 Not yet done:
 
-- Cross-platform testing (code is portable but only Windows has been run)
+- macOS (untested — the Unix path is exercised, but nothing Apple-specific)
 - Emitting rules for the extended surface, not just Class C
 - Publishing a real 214-step trace against this machine's install history
 
