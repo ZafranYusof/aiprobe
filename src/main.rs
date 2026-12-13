@@ -45,6 +45,7 @@ fn usage() {
     println!("  aiprobe report <file>                Diff against a baseline");
     println!("  aiprobe rules                        Emit YARA candidates for probe patterns");
     println!("  aiprobe sample <binary>              Does this binary probe the AI surface?");
+    println!("  aiprobe string '<cmdline>'           Same check on a shell/process command line");
     println!("  aiprobe profiles                     List fixture profiles");
     println!("  aiprobe check <profile>              Assert a profile (exit 1 on failure)");
     println!("  aiprobe trace <file> [<label>]       Record or plot a cumulative trace");
@@ -56,13 +57,14 @@ fn usage() {
 fn scan(verbose: bool) -> Vec<Hit> {
     let mut hits = Vec::new();
     let timeout = Duration::from_millis(120);
+    let roots = probe::package_roots_public();
 
     for a in CLASS_C {
         let h = match a.kind {
             Kind::Dir => probe::probe_dir(a),
             Kind::Env => probe::probe_env(a),
             Kind::Port => probe::probe_port(a, timeout),
-            Kind::Package => None,
+            Kind::Package => probe::probe_package(a.value, a.tool, &roots),
         };
         if let Some(h) = h {
             hits.push(h);
@@ -157,6 +159,9 @@ fn main() {
                 if p.script.is_some() {
                     println!("Would write aiprobe-services.sh for port artifacts");
                 }
+                if !p.seeded.is_empty() {
+                    println!("Would seed {} empty tree(s)", p.seeded.len());
+                }
             } else if let Err(e) = spoof::apply(&p, true) {
                 eprintln!("write failed: {}", e);
                 std::process::exit(1);
@@ -226,6 +231,17 @@ fn main() {
                     eprintln!("cannot read {}: {}", path, e);
                     std::process::exit(2);
                 }
+            }
+        }
+        "string" => {
+            let Some(text) = args.get(1) else {
+                eprintln!("usage: aiprobe string '<command line>'");
+                std::process::exit(2);
+            };
+            let hits = sample::inspect(text.as_bytes());
+            sample::report(text, &hits);
+            if hits.len() >= 2 {
+                std::process::exit(1);
             }
         }
         "profiles" => profiles::list(),

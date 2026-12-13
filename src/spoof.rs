@@ -21,6 +21,34 @@ fn home() -> PathBuf {
         .unwrap_or_else(|_| PathBuf::from("."))
 }
 
+/// Directories that look wrong when empty. A bare `.ollama` with no `models/`
+/// subdirectory is not what a real install leaves behind, and `.cursor` with
+/// nothing in it does not read as an editor with history.
+const SEEDS: &[(&str, &[&str])] = &[
+    (".ollama", &["models/blobs", "models/manifests"]),
+    (".cursor", &["extensions", "User/workspaceStorage"]),
+    (".cache/huggingface", &["hub", "transformers"]),
+    (".jupyter", &["runtime", "nbconfig"]),
+    (".conda", &["envs", "pkgs"]),
+];
+
+fn seed_dirs() -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for (root, kids) in SEEDS {
+        let base = home().join(root);
+        if !base.exists() {
+            continue;
+        }
+        for kid in *kids {
+            let target = base.join(kid);
+            if !target.exists() {
+                out.push((target.display().to_string(), format!("{}/{}", root, kid)));
+            }
+        }
+    }
+    out
+}
+
 fn env_hint(var: &str) -> &'static str {
     if var.ends_with("_TOKEN") {
         "hf_..."
@@ -35,6 +63,7 @@ fn env_hint(var: &str) -> &'static str {
 
 pub struct Plan {
     pub created: Vec<String>,
+    pub seeded: Vec<(String, String)>,
     pub requirements: Option<String>,
     pub script: Option<String>,
     pub exports: Vec<String>,
@@ -44,6 +73,7 @@ pub struct Plan {
 pub fn plan(full: bool) -> Plan {
     let mut p = Plan {
         created: Vec::new(),
+        seeded: Vec::new(),
         requirements: None,
         script: None,
         exports: Vec::new(),
@@ -69,6 +99,8 @@ pub fn plan(full: bool) -> Plan {
             p.created.push(target.display().to_string());
         }
     }
+
+    p.seeded = seed_dirs();
 
     let envs: Vec<&str> = if full {
         CLASS_C
@@ -141,6 +173,17 @@ pub fn apply(p: &Plan, write_files: bool) -> std::io::Result<()> {
     println!("Created {} director(y/ies).", made);
     for t in &p.created {
         println!("  + {}", t);
+    }
+
+    if !p.seeded.is_empty() {
+        let mut seeded = 0;
+        for (target, rel) in &p.seeded {
+            if std::fs::create_dir_all(target).is_ok() {
+                seeded += 1;
+            }
+            let _ = rel;
+        }
+        println!("Seeded {} subdirector(y/ies) so the trees are not empty.", seeded);
     }
 
     if !p.exports.is_empty() {
