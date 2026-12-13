@@ -1,0 +1,5 @@
+name|hits
+aiprobe (self)|10
+Code.exe|1
+notepad.exe|0
+calc.exe|0

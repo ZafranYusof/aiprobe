@@ -1,0 +1,8 @@
+ai-ide-cursor	.cursor
+ai-ide-claude	.claude
+ai-ide-copilot	.copilot
+ai-ide-gemini	.gemini
+ml-cache-hf	.cache/huggingface
+llm-data-ollama	.ollama
+py-env-conda	.conda
+nb-jupyter-dir	.jupyter

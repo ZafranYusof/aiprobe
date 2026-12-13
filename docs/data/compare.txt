@@ -1,0 +1,12 @@
+docs/data/sandbox-a.tsv      8
+docs/data/sandbox-b.tsv      3
+(shared)                     3
+
+Weaker host: docs/data/sandbox-b.tsv (5 fewer)
+
+Only on docs/data/sandbox-a.tsv:
+  ai-ide-claude
+  ai-ide-copilot
+  ai-ide-gemini
+  py-env-conda
+  nb-jupyter-dir
