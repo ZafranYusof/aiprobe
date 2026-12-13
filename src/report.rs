@@ -1,7 +1,7 @@
 //! Output formatting. Hand-rolled JSON — no serde dependency.
 
 use crate::probe::Hit;
-use crate::artifacts::CLASS_C;
+use crate::artifacts::{Kind, CLASS_C};
 
 fn esc(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
@@ -79,4 +79,120 @@ pub fn print_json(hits: &[Hit], verbose: bool) {
         }
     }
     println!("]}}");
+}
+
+// ---- baseline / diff -------------------------------------------------------
+
+/// Baseline file: one `id<TAB>value` line per artifact found. Tab beats a
+/// structured format here because the file stays greppable and diffable with
+/// ordinary tools.
+pub fn save_baseline(path: &str, hits: &[Hit]) -> std::io::Result<()> {
+    let mut out = String::new();
+    for h in hits {
+        out.push_str(&h.id);
+        out.push('\t');
+        out.push_str(&h.value);
+        out.push('\n');
+    }
+    std::fs::write(path, out)
+}
+
+pub fn load_baseline(path: &str) -> std::io::Result<Vec<(String, String)>> {
+    let raw = std::fs::read_to_string(path)?;
+    Ok(raw
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| match l.split_once('\t') {
+            Some((id, value)) => (id.to_string(), value.to_string()),
+            None => (l.trim().to_string(), l.trim().to_string()),
+        })
+        .collect())
+}
+
+pub fn print_diff(baseline: &[(String, String)], now: &[Hit]) {
+    let present: Vec<&str> = now.iter().map(|h| h.id.as_str()).collect();
+
+    let lost: Vec<&(String, String)> = baseline
+        .iter()
+        .filter(|(id, _)| !present.contains(&id.as_str()))
+        .collect();
+    let gained: Vec<&Hit> = now
+        .iter()
+        .filter(|h| !baseline.iter().any(|(id, _)| *id == h.id))
+        .collect();
+
+    println!("Baseline artifacts: {}", baseline.len());
+    println!("Current artifacts:  {}\n", now.len());
+
+    if lost.is_empty() && gained.is_empty() {
+        println!("No drift. Environment matches the baseline.");
+        return;
+    }
+
+    if !lost.is_empty() {
+        println!("REGRESSED ({} present before, gone now):", lost.len());
+        for (id, value) in &lost {
+            println!("  [-] {:<28} {}", id, value);
+        }
+    }
+    if !gained.is_empty() {
+        println!("\nIMPROVED ({} new):", gained.len());
+        for h in &gained {
+            println!("  [+] {:<28} {}", h.id, h.value);
+        }
+    }
+
+    println!("\nDrift: -{} / +{}", lost.len(), gained.len());
+    println!("Hint: `aiprobe spoof` restores the directory artifacts a sandbox reset removed.");
+}
+
+// ---- YARA candidates -------------------------------------------------------
+
+/// One rule per Class C artifact, matching the string a probing binary has to
+/// embed to look for it. These catch environment-aware samples by their probe
+/// pattern rather than by behaviour, so they work on packed binaries.
+pub fn print_rules() {
+    println!("// aiprobe {} — YARA candidates\n", env!("CARGO_PKG_VERSION"));
+    println!("// Each rule matches a Unicode string a sample must embed to run the");
+    println!("// corresponding probe. Two encodings per artifact: ASCII and UTF-16LE");
+    println!("// (wide strings, as built by MSVC for W-API variants).");
+    println!("// Expect noise on generic paths — treat a match as a signal, not a verdict.\n");
+
+    for a in CLASS_C {
+        let (needle, note) = match a.kind {
+            Kind::Dir => (a.value, "directory"),
+            Kind::Env => (a.value, "environment variable"),
+            Kind::Port => continue,
+            Kind::Package => continue,
+        };
+
+        let rule_name = format!("ai_probe_{}", a.id.replace('-', "_"));
+        println!("rule {} {{", rule_name);
+        println!("    meta:");
+        println!("        description = \"{} probe: {}\"", note, a.tool);
+        println!("        artifact = \"{}\"", a.value);
+        println!("        source = \"aiprobe\"");
+        println!("    strings:");
+        println!("        $ascii = \"{}\" ascii", needle);
+        println!("        $wide  = \"{}\" wide", needle);
+        println!("    condition:");
+        println!("        any of them");
+        println!("}}\n");
+    }
+
+    println!("// Port artifacts need numeric comparison against connect() arguments.");
+    println!("// A 16-bit immediate is too short to be reliable on its own; pair it with");
+    println!("// the literal port string a sample usually logs:");
+    for a in CLASS_C.iter().filter(|a| matches!(a.kind, Kind::Port)) {
+        println!("rule ai_probe_port_{} {{", a.id.replace('-', "_"));
+        println!("    meta:");
+        println!("        description = \"local port probe: {}\"", a.tool);
+        println!("        source = \"aiprobe\"");
+        println!("    strings:");
+        println!("        $p = \"{}\" ascii", a.value);
+        println!("        $w = \"127.0.0.1:{}\" wide", a.value);
+        println!("    condition:");
+        println!("        any of them");
+        println!("}}\n");
+    }
 }

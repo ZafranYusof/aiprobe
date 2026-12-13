@@ -22,10 +22,13 @@ fn usage() {
     println!("aiprobe {VERSION}");
     println!("Detect AI-environment artifacts that expose malware-analysis sandboxes.\n");
     println!("USAGE:");
-    println!("  aiprobe scan [--json] [--verbose]   Probe this host");
-    println!("  aiprobe spoof [--minimal|--full]    Create Class C artifacts");
-    println!("  aiprobe verify                      Scan and report spoof effectiveness");
-    println!("  aiprobe list                        Dump the artifact catalogue");
+    println!("  aiprobe scan [--json] [--verbose]    Probe this host");
+    println!("  aiprobe spoof [--full]               Create Class C artifacts");
+    println!("  aiprobe verify                       Scan, spoof, rescan, report delta");
+    println!("  aiprobe baseline <file>              Save a scan as a comparison baseline");
+    println!("  aiprobe report <file>                Diff against a baseline");
+    println!("  aiprobe rules                        Emit YARA candidates for probe patterns");
+    println!("  aiprobe list                         Dump the artifact catalogue");
     println!("\nAll checks are unprivileged. Nothing is executed. Env var values are");
     println!("never read into output — only their presence and byte length.");
 }
@@ -135,6 +138,34 @@ fn main() {
             println!("\nExtended surface: {} dirs, {} env vars, {} ports, {} packages",
                      EXTRA_DIRS.len(), EXTRA_ENVS.len(), EXTRA_PORTS.len(), PACKAGES.len());
         }
+        "baseline" => {
+            let Some(path) = args.get(1) else {
+                eprintln!("usage: aiprobe baseline <file>");
+                std::process::exit(2);
+            };
+            let hits = scan(true);
+            if let Err(e) = report::save_baseline(path, &hits) {
+                eprintln!("cannot write {}: {}", path, e);
+                std::process::exit(1);
+            }
+            println!("Baseline written to {} ({} artifacts present)", path, hits.len());
+        }
+        "report" => {
+            let Some(path) = args.get(1) else {
+                eprintln!("usage: aiprobe report <baseline-file>");
+                std::process::exit(2);
+            };
+            let base = match report::load_baseline(path) {
+                Ok(v) => v,
+                Err(e) => {
+                    eprintln!("cannot read {}: {}", path, e);
+                    std::process::exit(1);
+                }
+            };
+            let now = scan(true);
+            report::print_diff(&base, &now);
+        }
+        "rules" => report::print_rules(),
         "-h" | "--help" | "help" => usage(),
         "-V" | "--version" => println!("aiprobe {VERSION}"),
         other => {
