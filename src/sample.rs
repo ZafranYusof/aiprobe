@@ -52,8 +52,29 @@ pub fn inspect(bytes: &[u8]) -> Vec<SampleHit> {
     hits
 }
 
-pub fn report(path: &str, hits: &[SampleHit]) {
+/// macOS and Linux builds have no wide-string problem, but they do place short
+/// literals inline in a different pool than Windows does. Windows also stores
+/// the UTF-8 form of an "ANSI" literal, so the hostile-path match matters more
+/// than the encoding name suggests.
+pub fn elf_note(bytes: &[u8]) -> Option<&'static str> {
+    // 0x7F 'E' 'L' 'F'
+    if bytes.len() > 4 && bytes[0] == 0x7f && &bytes[1..4] == b"ELF" {
+        return Some("ELF — macOS, Linux or BSD");
+    }
+    if bytes.len() > 8 && &bytes[0..4] == b"\xcf\xfa\xed\xfe" {
+        return Some("Mach-O 64-bit — macOS");
+    }
+    if bytes.len() > 8 && &bytes[0..2] == b"MZ" {
+        return Some("PE — Windows");
+    }
+    None
+}
+
+pub fn report(path: &str, hits: &[SampleHit], note: Option<&str>) {
     println!("Sample: {}", path);
+    if let Some(n) = note {
+        println!("Format: {}", n);
+    }
     if hits.is_empty() {
         println!("No AI-surface probes found.");
         println!("Verdict: likely environment-agnostic — captcha/VM checks only, or none.");

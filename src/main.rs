@@ -8,6 +8,7 @@
 //! `connect()`. This tool does exactly that, and can also spoof the surface.
 
 mod artifacts;
+mod manifest;
 mod probe;
 mod profiles;
 mod report;
@@ -43,6 +44,7 @@ fn usage() {
     println!("  aiprobe verify                       Scan, spoof, rescan, report delta");
     println!("  aiprobe baseline <file>              Save a scan as a comparison baseline");
     println!("  aiprobe report <file>                Diff against a baseline");
+    println!("  aiprobe compare <base-a> <base-b>    Which of two hosts is worse");
     println!("  aiprobe rules                        Emit YARA candidates for probe patterns");
     println!("  aiprobe sample <binary>              Does this binary probe the AI surface?");
     println!("  aiprobe string '<cmdline>'           Same check on a shell/process command line");
@@ -214,6 +216,17 @@ fn main() {
             report::print_diff(&base, &now);
         }
         "rules" => report::print_rules(),
+        "compare" => {
+            let (Some(fa), Some(fb)) = (args.get(1), args.get(2)) else {
+                eprintln!("usage: aiprobe compare <baseline-a> <baseline-b>");
+                std::process::exit(2);
+            };
+            let (Ok(a), Ok(b)) = (report::load_baseline(fa), report::load_baseline(fb)) else {
+                eprintln!("cannot read one of the baselines");
+                std::process::exit(2);
+            };
+            report::print_compare(&a, fa, &b, fb);
+        }
         "sample" => {
             let Some(path) = args.get(1) else {
                 eprintln!("usage: aiprobe sample <binary>");
@@ -222,7 +235,7 @@ fn main() {
             match std::fs::read(path) {
                 Ok(bytes) => {
                     let hits = sample::inspect(&bytes);
-                    sample::report(path, &hits);
+                    sample::report(path, &hits, sample::elf_note(&bytes));
                     if hits.len() >= 2 {
                         std::process::exit(1);
                     }
@@ -239,48 +252,73 @@ fn main() {
                 std::process::exit(2);
             };
             let hits = sample::inspect(text.as_bytes());
-            sample::report(text, &hits);
+            sample::report(text, &hits, None);
             if hits.len() >= 2 {
                 std::process::exit(1);
             }
         }
         "profiles" => profiles::list(),
         "check" => {
-            let Some(name) = args.get(1) else {
-                eprintln!("usage: aiprobe check <profile>   (see `aiprobe profiles`)");
+            let Some(spec) = args.get(1) else {
+                eprintln!("usage: aiprobe check <profile|manifest.toml>   (see `aiprobe profiles`)");
                 std::process::exit(2);
             };
-            let Some(profile) = profiles::find(name) else {
-                eprintln!("unknown profile: {}", name);
-                eprintln!("see `aiprobe profiles`");
-                std::process::exit(2);
+            // A path is a manifest; anything else must be a built-in profile.
+            let (title, required): (String, Vec<String>) = if spec.ends_with(".toml") {
+                let text = match std::fs::read_to_string(spec) {
+                    Ok(t) => t,
+                    Err(e) => {
+                        eprintln!("cannot read {}: {}", spec, e);
+                        std::process::exit(2);
+                    }
+                };
+                let m = match manifest::parse(&text, spec) {
+                    Ok(m) => m,
+                    Err(e) => {
+                        eprintln!("{}", e);
+                        std::process::exit(2);
+                    }
+                };
+                let known: Vec<&str> = CLASS_C.iter().map(|a| a.id).collect();
+                let bad = manifest::validate(&m, &known);
+                for w in &m.warnings {
+                    eprintln!("warning: {}", w);
+                }
+                if !bad.is_empty() {
+                    eprintln!("unknown artifact ids: {}", bad.join(", "));
+                    std::process::exit(2);
+                }
+                (format!("{} — {}", m.name, m.description), m.required)
+            } else {
+                let Some(profile) = profiles::find(spec) else {
+                    eprintln!("unknown profile: {}", spec);
+                    eprintln!("see `aiprobe profiles`");
+                    std::process::exit(2);
+                };
+                (
+                    format!("{} — {}", profile.name, profile.description),
+                    profile.required.iter().map(|s| s.to_string()).collect(),
+                )
             };
+
             let hits = scan(false);
             let present: Vec<&str> = hits.iter().map(|h| h.id.as_str()).collect();
-            let missing: Vec<&str> = profile
-                .required
-                .iter()
-                .copied()
-                .filter(|id| !present.contains(id))
-                .collect();
+            let missing: Vec<&String> = required.iter().filter(|id| !present.contains(&id.as_str())).collect();
 
-            println!("Profile: {} — {}", profile.name, profile.description);
-            println!("Required: {}", profile.required.len());
-            for id in profile.required {
-                let ok = present.contains(id);
-                let value = CLASS_C
-                    .iter()
-                    .find(|a| a.id == *id)
-                    .map(|a| a.value)
-                    .unwrap_or(id);
-                println!("  [{}] {:<26} {}", if ok { "+" } else { "-" }, value, "");
+            println!("Profile: {}", title);
+            println!("Required: {}", required.len());
+            for id in &required {
+                let ok = present.contains(&id.as_str());
+                let value = CLASS_C.iter().find(|a| a.id == id.as_str()).map(|a| a.value).unwrap_or(id);
+                println!("  [{}] {}", if ok { "+" } else { "-" }, value);
             }
-            let got = profile.required.len() - missing.len();
-            println!("\n{}/{} satisfied", got, profile.required.len());
+            let got = required.len() - missing.len();
+            println!("\n{}/{} satisfied", got, required.len());
             if missing.is_empty() {
                 println!("PASS");
             } else {
-                println!("FAIL — missing: {}", missing.join(", "));
+                let names: Vec<&str> = missing.iter().map(|s| s.as_str()).collect();
+                println!("FAIL — missing: {}", names.join(", "));
                 std::process::exit(1);
             }
         }

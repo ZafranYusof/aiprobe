@@ -146,6 +146,43 @@ pub fn print_diff(baseline: &[(String, String)], now: &[Hit]) {
     println!("Hint: `aiprobe spoof` restores the directory artifacts a sandbox reset removed.");
 }
 
+// ---- two-machine comparison ------------------------------------------------
+
+/// Compare two hosts by their baseline files. Answers "which of these is worse"
+/// without spinning up and scanning both again.
+pub fn print_compare(a: &[(String, String)], a_name: &str, b: &[(String, String)], b_name: &str) {
+    let ids_a: Vec<&str> = a.iter().map(|(id, _)| id.as_str()).collect();
+    let ids_b: Vec<&str> = b.iter().map(|(id, _)| id.as_str()).collect();
+
+    let only_a: Vec<&str> = ids_a.iter().copied().filter(|i| !ids_b.contains(i)).collect();
+    let only_b: Vec<&str> = ids_b.iter().copied().filter(|i| !ids_a.contains(i)).collect();
+    let shared = ids_a.iter().filter(|i| ids_b.contains(i)).count();
+
+    println!("{:<28} {}", a_name, a.len());
+    println!("{:<28} {}", b_name, b.len());
+    println!("{:<28} {}", "(shared)", shared);
+
+    if only_a.len() == only_b.len() {
+        println!("\nBalanced: neither host stands out by count alone.");
+    } else {
+        let (weaker, worse) = if a.len() < b.len() { (a_name, &only_b) } else { (b_name, &only_a) };
+        println!("\nWeaker host: {} ({} fewer)", weaker, worse.len());
+    }
+
+    if !only_a.is_empty() {
+        println!("\nOnly on {}:", a_name);
+        for i in &only_a {
+            println!("  {}", i);
+        }
+    }
+    if !only_b.is_empty() {
+        println!("\nOnly on {}:", b_name);
+        for i in &only_b {
+            println!("  {}", i);
+        }
+    }
+}
+
 // ---- YARA candidates -------------------------------------------------------
 
 /// One rule per Class C artifact, matching the string a probing binary has to

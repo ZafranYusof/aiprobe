@@ -255,8 +255,41 @@ ASCII grep would miss the common case entirely.
 
 Exit code is 1 when two or more artifacts match, so it works as a triage gate.
 
+`sample` prints the container format when it recognises one (PE, ELF, Mach-O),
+so a Linux or macOS build can be triaged from a Windows box.
+
 This is deliberately not a YARA engine — `rules` covers the reusable case. The
 value here is a verdict per file, which a rule file does not give you.
+
+## Manifests
+
+`check` also takes a `.toml` path, so a new case does not need a rebuild:
+
+```
+name = my-sandbox
+description = the box our malware team runs
+require = ai-ide-cursor
+require = ml-cache-hf
+```
+
+```bash
+aiprobe check my-sandbox.toml
+```
+
+Line-oriented on purpose — a parser that fits on a screen beats a dependency.
+Unknown keys and unknown artifact ids are errors, not silence: a typo in
+`require` would otherwise produce a manifest that passes everything.
+
+## Two-machine comparison
+
+```bash
+aiprobe baseline sb-a.tsv
+aiprobe baseline sb-b.tsv     # on the other box
+aiprobe compare sb-a.tsv sb-b.tsv
+```
+
+Reports the shared count, names the weaker host, and lists what is only on each
+side. Answers "which of these two is worse" without scanning both again.
 
 ## Platform support
 
@@ -290,6 +323,9 @@ leaving packages and ports silently unhandled; `--dry-run` previews the plan.
 
 Phase 6: `sample` inverts the tool — check a binary for AI-surface probes,
 ASCII and UTF-16 separately, with a triage exit code.
+
+Phase 7: `compare` two hosts, `check` from a `.toml` manifest, and format
+detection in `sample` so cross-platform binaries can be triaged from anywhere.
 
 Not yet done:
 
