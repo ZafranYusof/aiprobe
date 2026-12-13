@@ -1,0 +1,146 @@
+//! aiprobe — detect AI-environment artifacts that separate real AI-capable
+//! hosts from malware-analysis sandboxes.
+//!
+//! Background: arXiv:2607.14434 (Jul 2026) measured 450 artifacts across 284
+//! open-source AI projects. Twelve of them appear on every AI-capable host and
+//! on none of seven commercial sandboxes. An unprivileged process can query all
+//! of them in milliseconds with `PathFileExistsW` / `GetEnvironmentVariableW` /
+//! `connect()`. This tool does exactly that, and can also spoof the surface.
+
+mod artifacts;
+mod probe;
+mod report;
+mod spoof;
+
+use artifacts::{Artifact, Kind, CLASS_C, EXTRA_DIRS, EXTRA_ENVS, EXTRA_PORTS, PACKAGES};
+use probe::Hit;
+use std::time::Duration;
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+fn usage() {
+    println!("aiprobe {VERSION}");
+    println!("Detect AI-environment artifacts that expose malware-analysis sandboxes.\n");
+    println!("USAGE:");
+    println!("  aiprobe scan [--json] [--verbose]   Probe this host");
+    println!("  aiprobe spoof [--minimal|--full]    Create Class C artifacts");
+    println!("  aiprobe verify                      Scan and report spoof effectiveness");
+    println!("  aiprobe list                        Dump the artifact catalogue");
+    println!("\nAll checks are unprivileged. Nothing is executed. Env var values are");
+    println!("never read into output — only their presence and byte length.");
+}
+
+fn scan(verbose: bool) -> Vec<Hit> {
+    let mut hits = Vec::new();
+    let timeout = Duration::from_millis(120);
+
+    for a in CLASS_C {
+        let h = match a.kind {
+            Kind::Dir => probe::probe_dir(a),
+            Kind::Env => probe::probe_env(a),
+            Kind::Port => probe::probe_port(a, timeout),
+            Kind::Package => None,
+        };
+        if let Some(h) = h {
+            hits.push(h);
+        }
+    }
+
+    if verbose {
+        for (value, tool) in EXTRA_DIRS {
+            let a = Artifact { id: "", kind: Kind::Dir, value, class_c: false, tool };
+            let mut a = a;
+            a.id = Box::leak(format!("dir-{}", value.replace(['.', '/'], "_")).into_boxed_str());
+            let mut a = a;
+            a.tool = Box::leak(tool.to_string().into_boxed_str());
+            if let Some(h) = probe::probe_dir(&a) {
+                hits.push(h);
+            }
+        }
+        for (value, tool) in EXTRA_ENVS {
+            let a = Artifact { id: "", kind: Kind::Env, value, class_c: false, tool };
+            let mut a = a;
+            a.id = Box::leak(format!("env-{}", value.to_lowercase()).into_boxed_str());
+            let mut a = a;
+            a.tool = Box::leak(tool.to_string().into_boxed_str());
+            if let Some(h) = probe::probe_env(&a) {
+                hits.push(h);
+            }
+        }
+        for (value, tool) in EXTRA_PORTS {
+            let a = Artifact { id: "", kind: Kind::Port, value, class_c: false, tool };
+            let mut a = a;
+            a.id = Box::leak(format!("port-{}", value).into_boxed_str());
+            let mut a = a;
+            a.tool = Box::leak(tool.to_string().into_boxed_str());
+            if let Some(h) = probe::probe_port(&a, timeout) {
+                hits.push(h);
+            }
+        }
+
+        let roots = probe::package_roots_public();
+        for (name, tool) in PACKAGES {
+            if let Some(h) = probe::probe_package(name, tool, &roots) {
+                hits.push(h);
+            }
+        }
+    }
+
+    hits
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let cmd = args.first().map(|s| s.as_str()).unwrap_or("scan");
+
+    match cmd {
+        "scan" => {
+            let json = args.iter().any(|a| a == "--json");
+            let verbose = args.iter().any(|a| a == "--verbose" || a == "-v");
+            let hits = scan(verbose);
+            if json {
+                report::print_json(&hits, verbose);
+            } else {
+                report::print_text(&hits, verbose);
+            }
+        }
+        "spoof" => {
+            let full = args.iter().any(|a| a == "--full");
+            let created = spoof::spoof(full);
+            println!("Created {} Class C artifacts.", created.len());
+            for c in &created {
+                println!("  + {}", c);
+            }
+            if !full {
+                println!("\nRun `aiprobe scan` to confirm, or `aiprobe spoof --full`");
+                println!("for the wider (non-discriminating) surface.");
+            }
+        }
+        "verify" => {
+            let before = scan(false);
+            println!("Before spoof: {}/{} Class C", before.len(), CLASS_C.len());
+            let created = spoof::spoof(false);
+            println!("Created {} artifacts", created.len());
+            let after = scan(false);
+            println!("After spoof:  {}/{} Class C  (+{})",
+                     after.len(), CLASS_C.len(), after.len() - before.len());
+            let score = (after.len() as f64 / CLASS_C.len() as f64) * 100.0;
+            println!("AIprint score: {:.1}%", score);
+        }
+        "list" => {
+            println!("Class C artifacts (host-exclusive, {} total):", CLASS_C.len());
+            for a in CLASS_C {
+                println!("  {:<18} {:<8} {:<26} {}", a.id, a.kind.as_str(), a.value, a.tool);
+            }
+            println!("\nExtended surface: {} dirs, {} env vars, {} ports, {} packages",
+                     EXTRA_DIRS.len(), EXTRA_ENVS.len(), EXTRA_PORTS.len(), PACKAGES.len());
+        }
+        "-h" | "--help" | "help" => usage(),
+        "-V" | "--version" => println!("aiprobe {VERSION}"),
+        other => {
+            eprintln!("unknown command: {other}\n");
+            usage();
+            std::process::exit(2);
+        }
+    }
+}
