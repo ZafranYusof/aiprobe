@@ -11,6 +11,7 @@ mod artifacts;
 mod probe;
 mod profiles;
 mod report;
+mod sample;
 mod spoof;
 mod trace;
 
@@ -43,6 +44,7 @@ fn usage() {
     println!("  aiprobe baseline <file>              Save a scan as a comparison baseline");
     println!("  aiprobe report <file>                Diff against a baseline");
     println!("  aiprobe rules                        Emit YARA candidates for probe patterns");
+    println!("  aiprobe sample <binary>              Does this binary probe the AI surface?");
     println!("  aiprobe profiles                     List fixture profiles");
     println!("  aiprobe check <profile>              Assert a profile (exit 1 on failure)");
     println!("  aiprobe trace <file> [<label>]       Record or plot a cumulative trace");
@@ -207,6 +209,25 @@ fn main() {
             report::print_diff(&base, &now);
         }
         "rules" => report::print_rules(),
+        "sample" => {
+            let Some(path) = args.get(1) else {
+                eprintln!("usage: aiprobe sample <binary>");
+                std::process::exit(2);
+            };
+            match std::fs::read(path) {
+                Ok(bytes) => {
+                    let hits = sample::inspect(&bytes);
+                    sample::report(path, &hits);
+                    if hits.len() >= 2 {
+                        std::process::exit(1);
+                    }
+                }
+                Err(e) => {
+                    eprintln!("cannot read {}: {}", path, e);
+                    std::process::exit(2);
+                }
+            }
+        }
         "profiles" => profiles::list(),
         "check" => {
             let Some(name) = args.get(1) else {

@@ -235,6 +235,29 @@ out), `ai-workstation` (10, ordinary developer box), `ml-researcher` (6, GPU box
 Profiles are hand-written on purpose — a profile generated from one machine just
 encodes that machine's accidents.
 
+## Sample analysis
+
+`scan` describes the box you are on. `sample` describes a binary — does it look
+for the AI surface? A sample that does is environment-aware and may stay
+dormant inside a sandbox.
+
+```
+$ aiprobe sample aiprobe.exe
+  [path] .cursor                    (ai-ide-cursor, ascii)
+  [env]  OPENAI_API_KEY             (api-openai-key, ascii)
+10 probe(s): 8 paths, 2 env
+Verdict: strong: consistent with a deliberate AI-surface probe
+```
+
+Matching covers ASCII and UTF-16LE separately and reports which fired. A match
+found only as UTF-16 is the normal MSVC build of a `W`-API call, so a pure
+ASCII grep would miss the common case entirely.
+
+Exit code is 1 when two or more artifacts match, so it works as a triage gate.
+
+This is deliberately not a YARA engine — `rules` covers the reusable case. The
+value here is a verdict per file, which a rule file does not give you.
+
 ## Platform support
 
 Built and exercised on both Windows and Linux x86-64.
@@ -264,6 +287,9 @@ Phase 4: fixture profiles and `check` assertions with CI-friendly exit codes.
 
 Phase 5: `spoof --full` emits a requirements file and service script instead of
 leaving packages and ports silently unhandled; `--dry-run` previews the plan.
+
+Phase 6: `sample` inverts the tool — check a binary for AI-surface probes,
+ASCII and UTF-16 separately, with a triage exit code.
 
 Not yet done:
 
