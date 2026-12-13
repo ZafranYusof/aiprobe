@@ -58,6 +58,8 @@ aiprobe verify                  scan, spoof, rescan, report the delta
 aiprobe baseline <file>         snapshot artifacts present right now
 aiprobe report <file>           diff current host against a baseline
 aiprobe rules                   emit YARA rules for probe patterns
+aiprobe profiles                list fixture profiles
+aiprobe check <profile>         assert a profile (exit 1 on failure)
 aiprobe trace <file> "<label>"  record a scan step in a cumulative trace
 aiprobe trace <file>            plot the trace
 aiprobe trace <file> --csv      export the trace as CSV
@@ -194,6 +196,28 @@ single scan but demand different fixes.
 
 `--csv` exports for plotting.
 
+## Fixture assertions
+
+A score is a number; a profile is a decision. `check` turns the scan into
+pass/fail against a named intention, with exit code 0/1/2 so it drops straight
+into a CI step or a sandbox build script.
+
+```
+$ aiprobe check ml-researcher
+  [+] .claude
+  [+] .cache/huggingface
+  [-] CUDA_PATH
+  [-] 8888
+
+4/6 satisfied
+FAIL — missing: gpu-cuda-path, nb-port-jupyter
+```
+
+Three profiles ship: `minimal-ai` (4 artifacts, stops a shallow scan standing
+out), `ai-workstation` (10, ordinary developer box), `ml-researcher` (6, GPU box).
+Profiles are hand-written on purpose — a profile generated from one machine just
+encodes that machine's accidents.
+
 ## Platform support
 
 Built and exercised on both Windows and Linux x86-64.
@@ -218,6 +242,8 @@ all 12 generated rules compile under `yara` 4.x and match `aiprobe.exe` itself.
 
 Phase 3: cumulative trace recording and plotting, reproducing the paper's
 measurement loop locally.
+
+Phase 4: fixture profiles and `check` assertions with CI-friendly exit codes.
 
 Not yet done:
 

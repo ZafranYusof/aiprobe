@@ -9,6 +9,7 @@
 
 mod artifacts;
 mod probe;
+mod profiles;
 mod report;
 mod spoof;
 mod trace;
@@ -42,6 +43,8 @@ fn usage() {
     println!("  aiprobe baseline <file>              Save a scan as a comparison baseline");
     println!("  aiprobe report <file>                Diff against a baseline");
     println!("  aiprobe rules                        Emit YARA candidates for probe patterns");
+    println!("  aiprobe profiles                     List fixture profiles");
+    println!("  aiprobe check <profile>              Assert a profile (exit 1 on failure)");
     println!("  aiprobe trace <file> [<label>]       Record or plot a cumulative trace");
     println!("  aiprobe list                         Dump the artifact catalogue");
     println!("\nAll checks are unprivileged. Nothing is executed. Env var values are");
@@ -188,6 +191,46 @@ fn main() {
             report::print_diff(&base, &now);
         }
         "rules" => report::print_rules(),
+        "profiles" => profiles::list(),
+        "check" => {
+            let Some(name) = args.get(1) else {
+                eprintln!("usage: aiprobe check <profile>   (see `aiprobe profiles`)");
+                std::process::exit(2);
+            };
+            let Some(profile) = profiles::find(name) else {
+                eprintln!("unknown profile: {}", name);
+                eprintln!("see `aiprobe profiles`");
+                std::process::exit(2);
+            };
+            let hits = scan(false);
+            let present: Vec<&str> = hits.iter().map(|h| h.id.as_str()).collect();
+            let missing: Vec<&str> = profile
+                .required
+                .iter()
+                .copied()
+                .filter(|id| !present.contains(id))
+                .collect();
+
+            println!("Profile: {} — {}", profile.name, profile.description);
+            println!("Required: {}", profile.required.len());
+            for id in profile.required {
+                let ok = present.contains(id);
+                let value = CLASS_C
+                    .iter()
+                    .find(|a| a.id == *id)
+                    .map(|a| a.value)
+                    .unwrap_or(id);
+                println!("  [{}] {:<26} {}", if ok { "+" } else { "-" }, value, "");
+            }
+            let got = profile.required.len() - missing.len();
+            println!("\n{}/{} satisfied", got, profile.required.len());
+            if missing.is_empty() {
+                println!("PASS");
+            } else {
+                println!("FAIL — missing: {}", missing.join(", "));
+                std::process::exit(1);
+            }
+        }
         "trace" => {
             let Some(path) = args.get(1) else {
                 eprintln!("usage: aiprobe trace <file> \"<label>\"");
