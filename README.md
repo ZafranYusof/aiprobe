@@ -58,6 +58,9 @@ aiprobe verify                  scan, spoof, rescan, report the delta
 aiprobe baseline <file>         snapshot artifacts present right now
 aiprobe report <file>           diff current host against a baseline
 aiprobe rules                   emit YARA rules for probe patterns
+aiprobe trace <file> "<label>"  record a scan step in a cumulative trace
+aiprobe trace <file>            plot the trace
+aiprobe trace <file> --csv      export the trace as CSV
 aiprobe list                    dump the artifact catalogue
 ```
 
@@ -159,19 +162,54 @@ Verified against `yara` 4.x: all 12 rules compile, and all 12 match
 Expect false positives on generic paths (`.conda`, port numbers). Treat a match
 as a signal to look closer, not a verdict.
 
+## Cumulative tracing
+
+The paper's causal experiment installed AI tooling across 214 cumulative steps
+and watched detection climb from 0.6% to 17.8%, while the traditional VM
+baseline stayed flat. That curve is the strongest evidence in the study, and it
+is also the easiest thing to reproduce badly — a single before/after reading
+tells you nothing about whether detection grew monotonically or jumped once.
+
+`aiprobe trace` records each scan as a row so the shape of accumulation is
+visible:
+
+```
+$ aiprobe trace run.tsv "clean baseline"
+Step 1: 6/12 (50.0%) — clean baseline
+$ aiprobe trace run.tsv
+   #  found   score  curve                     step
+----------------------------------------------------------------
+   1      6   50.0%  ████████████············  clean baseline
+   2      8   66.7%  ████████████████········  after AI IDEs installed +2
+   3      8   66.7%  ████████████████········  after conda/jupyter created
+   4      7   58.3%  ██████████████··········  sandbox reset: .conda gone -1
+----------------------------------------------------------------
+4 steps: 50.0% → 58.3% (Δ+8.3 points)
+```
+
+Each step is a full fresh scan, never a delta, so a drop means an artifact
+genuinely disappeared. That matters: it distinguishes "this sandbox was never
+set up" from "this sandbox was reset between runs", which look identical in a
+single scan but demand different fixes.
+
+`--csv` exports for plotting.
+
 ## Status
 
-Phase 1 complete: probe, score, spoof, verify. Verified on a real Windows host
-(8/12 after spoofing, from a 6/12 baseline).
+Phase 1: probe, score, spoof, verify. Verified on a real Windows host (8/12
+after spoofing, from a 6/12 baseline).
 
-Phase 2 complete: baseline drift reporting and YARA generation. Both exercised
-end to end.
+Phase 2: baseline drift reporting, YARA generation. Both exercised end to end;
+all 12 generated rules compile under `yara` 4.x and match `aiprobe.exe` itself.
+
+Phase 3: cumulative trace recording and plotting, reproducing the paper's
+measurement loop locally.
 
 Not yet done:
 
-- The 214-step cumulative-installation graph from the paper, reproduced
 - Cross-platform testing (code is portable but only Windows has been run)
 - Emitting rules for the extended surface, not just Class C
+- Publishing a real 214-step trace against this machine's install history
 
 ## License
 

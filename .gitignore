@@ -2,3 +2,4 @@
 Cargo.lock
 *.png
 rules.yar
+trace-*.tsv

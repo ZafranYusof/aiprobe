@@ -11,6 +11,7 @@ mod artifacts;
 mod probe;
 mod report;
 mod spoof;
+mod trace;
 
 use artifacts::{Artifact, Kind, CLASS_C, EXTRA_DIRS, EXTRA_ENVS, EXTRA_PORTS, PACKAGES};
 use probe::Hit;
@@ -28,6 +29,7 @@ fn usage() {
     println!("  aiprobe baseline <file>              Save a scan as a comparison baseline");
     println!("  aiprobe report <file>                Diff against a baseline");
     println!("  aiprobe rules                        Emit YARA candidates for probe patterns");
+    println!("  aiprobe trace <file> [<label>]       Record or plot a cumulative trace");
     println!("  aiprobe list                         Dump the artifact catalogue");
     println!("\nAll checks are unprivileged. Nothing is executed. Env var values are");
     println!("never read into output — only their presence and byte length.");
@@ -95,13 +97,13 @@ fn scan(verbose: bool) -> Vec<Hit> {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cmd = args.first().map(|s| s.as_str()).unwrap_or("scan");
+    let flag = |f: &str| args.iter().any(|a| a == f);
+    let verbose = flag("--verbose") || flag("-v");
 
     match cmd {
         "scan" => {
-            let json = args.iter().any(|a| a == "--json");
-            let verbose = args.iter().any(|a| a == "--verbose" || a == "-v");
             let hits = scan(verbose);
-            if json {
+            if flag("--json") {
                 report::print_json(&hits, verbose);
             } else {
                 report::print_text(&hits, verbose);
@@ -166,6 +168,45 @@ fn main() {
             report::print_diff(&base, &now);
         }
         "rules" => report::print_rules(),
+        "trace" => {
+            let Some(path) = args.get(1) else {
+                eprintln!("usage: aiprobe trace <file> \"<label>\"");
+                std::process::exit(2);
+            };
+            let label = args.get(2).filter(|l| !l.starts_with("--"));
+            match label {
+                Some(label) => {
+                    let hits = scan(false);
+                    match trace::record(path, label, hits.len(), CLASS_C.len()) {
+                        Ok(n) => println!(
+                            "Step {}: {}/{} ({:.1}%) — {}",
+                            n,
+                            hits.len(),
+                            CLASS_C.len(),
+                            hits.len() as f64 / CLASS_C.len() as f64 * 100.0,
+                            label
+                        ),
+                        Err(e) => {
+                            eprintln!("cannot write {}: {}", path, e);
+                            std::process::exit(1);
+                        }
+                    }
+                }
+                None => match trace::load(path) {
+                    Ok(steps) => {
+                        if flag("--csv") {
+                            trace::csv(&steps);
+                        } else {
+                            trace::show(&steps);
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!("cannot read {}: {}", path, e);
+                        std::process::exit(1);
+                    }
+                },
+            }
+        }
         "-h" | "--help" | "help" => usage(),
         "-V" | "--version" => println!("aiprobe {VERSION}"),
         other => {
