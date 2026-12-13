@@ -3,3 +3,5 @@ Cargo.lock
 *.png
 rules.yar
 trace-*.tsv
+aiprobe-*.sh
+aiprobe-*.txt

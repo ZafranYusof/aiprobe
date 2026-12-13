@@ -196,6 +196,23 @@ single scan but demand different fixes.
 
 `--csv` exports for plotting.
 
+```
+$ aiprobe spoof                  # Class C directories
+$ aiprobe spoof --dry-run        # show the plan, touch nothing
+$ aiprobe spoof --full           # + extended dirs, requirements, service script
+```
+
+`spoof` never lies about what it cannot do. A child process cannot set its
+parent's environment, bind a port, or install a package, so those become
+concrete next steps instead:
+
+- env vars → printed, and written to `./aiprobe-env.sh`
+- missing packages → `./aiprobe-requirements.txt` for `pip install -r`
+- port artifacts → `./aiprobe-services.sh` with the real command per port
+
+Faking a port would pass `aiprobe scan` while still failing any sample that
+actually calls `connect()`.
+
 ## Fixture assertions
 
 A score is a number; a profile is a decision. `check` turns the scan into
@@ -244,6 +261,9 @@ Phase 3: cumulative trace recording and plotting, reproducing the paper's
 measurement loop locally.
 
 Phase 4: fixture profiles and `check` assertions with CI-friendly exit codes.
+
+Phase 5: `spoof --full` emits a requirements file and service script instead of
+leaving packages and ports silently unhandled; `--dry-run` previews the plan.
 
 Not yet done:
 

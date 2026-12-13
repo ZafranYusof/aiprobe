@@ -38,7 +38,7 @@ fn usage() {
     println!("Detect AI-environment artifacts that expose malware-analysis sandboxes.\n");
     println!("USAGE:");
     println!("  aiprobe scan [--json] [--verbose]    Probe this host");
-    println!("  aiprobe spoof [--full]               Create Class C artifacts");
+    println!("  aiprobe spoof [--full] [--dry-run]    Create Class C artifacts");
     println!("  aiprobe verify                       Scan, spoof, rescan, report delta");
     println!("  aiprobe baseline <file>              Save a scan as a comparison baseline");
     println!("  aiprobe report <file>                Diff against a baseline");
@@ -133,22 +133,38 @@ fn main() {
             }
         }
         "spoof" => {
-            let full = args.iter().any(|a| a == "--full");
-            let created = spoof::spoof(full);
-            println!("Created {} Class C artifacts.", created.len());
-            for c in &created {
-                println!("  + {}", c);
-            }
-            if !full {
-                println!("\nRun `aiprobe scan` to confirm, or `aiprobe spoof --full`");
-                println!("for the wider (non-discriminating) surface.");
+            let full = flag("--full");
+            let dry = flag("--dry-run");
+            let p = spoof::plan(full);
+            if dry {
+                println!("Dry run — nothing written.\n");
+                if p.created.is_empty() {
+                    println!("All directory artifacts already present.");
+                } else {
+                    println!("Would create {} directories:", p.created.len());
+                    for c in &p.created {
+                        println!("  + {}", c);
+                    }
+                }
+                for e in &p.exports {
+                    println!("  {}", e);
+                }
+                if let Some(req) = &p.requirements {
+                    println!("\nWould write {} python packages to aiprobe-requirements.txt", req.lines().count());
+                }
+                if p.script.is_some() {
+                    println!("Would write aiprobe-services.sh for port artifacts");
+                }
+            } else if let Err(e) = spoof::apply(&p, true) {
+                eprintln!("write failed: {}", e);
+                std::process::exit(1);
             }
         }
         "verify" => {
             let before = scan(false);
             println!("Before spoof: {}/{} Class C", before.len(), CLASS_C.len());
-            let created = spoof::spoof(false);
-            println!("Created {} artifacts", created.len());
+            let p = spoof::plan(false);
+            let _ = spoof::apply(&p, false);
             let after = scan(false);
             println!("After spoof:  {}/{} Class C  (+{})",
                      after.len(), CLASS_C.len(), after.len() - before.len());
